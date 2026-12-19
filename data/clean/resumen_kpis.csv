@@ -1,0 +1,3 @@
+variation,tasa_finalizacion_%,tasa_error_%,pasos_por_cliente,visitas_por_cliente,minutos_mediana_start_a_confirm
+Control,65.59,6.9,5.97,1.37,4.58
+Test,69.29,9.25,6.55,1.38,4.18

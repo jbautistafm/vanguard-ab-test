@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vanguard A/B test · Juan, Jordi y Edvaldo</title>
+<style>
+/* uso la fuente del sistema (en Windows sale Segoe UI Variable) */
+:root{
+  --txt:#F4F7FB; --sub:rgba(244,247,251,.68);
+  --ctrl:#A9B8D6; --test:#5EF0C3; --aviso:#FFC86B; --malo:#FF8A8A;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:#070B16;color:var(--txt);
+  font-family:"Segoe UI Variable Display","Segoe UI Variable","Segoe UI",-apple-system,system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased}
+.num{font-variant-numeric:tabular-nums}
+
+/* fondo: manchas de color borrosas que se mueven, para que el cristal tenga algo que difuminar */
+.fondo{position:fixed;inset:0;overflow:hidden;z-index:0}
+.mancha{position:absolute;border-radius:50%;filter:blur(80px);opacity:.75;transition:transform 2.5s cubic-bezier(.4,0,.2,1),background 2.5s}
+#m1{width:55vw;height:55vw;background:#1C6E8C;left:-10vw;top:-15vw}
+#m2{width:45vw;height:45vw;background:#2FB592;right:-12vw;top:10vh}
+#m3{width:40vw;height:40vw;background:#5B4BB7;left:25vw;bottom:-20vw}
+#m4{width:22vw;height:22vw;background:#F0B84A;right:15vw;bottom:5vh;opacity:.35}
+.grano{position:fixed;inset:0;z-index:1;pointer-events:none;opacity:.05;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.9'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E")}
+
+/* el cristal */
+.glass{position:relative;border-radius:28px;
+  background:linear-gradient(135deg,rgba(255,255,255,.16),rgba(255,255,255,.05));
+  backdrop-filter:blur(26px) saturate(170%);-webkit-backdrop-filter:blur(26px) saturate(170%);
+  border:1px solid rgba(255,255,255,.22);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -1px 0 rgba(255,255,255,.08),0 20px 60px rgba(0,0,0,.35)}
+/* brillo de arriba, como el reflejo del cristal */
+.glass:before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:radial-gradient(120% 60% at 20% -10%,rgba(255,255,255,.28),transparent 55%)}
+.pill{display:inline-block;padding:10px 20px;border-radius:999px;font-size:15px;font-weight:600}
+
+/* cada escena es alta y dentro tiene un "escenario" pegado a la pantalla */
+.escena{position:relative;z-index:2}
+.escenario{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;justify-content:center;padding:0 7vw;overflow:hidden}
+h1{font-size:clamp(64px,10vw,150px);font-weight:700;letter-spacing:-.04em;line-height:.92;margin:0}
+h2{font-size:clamp(38px,4.6vw,68px);font-weight:700;letter-spacing:-.03em;line-height:1.02;margin:0 0 14px}
+.lead{font-size:clamp(18px,1.5vw,22px);color:var(--sub);max-width:640px;line-height:1.45;margin:0}
+.lead b{color:var(--txt)}
+.c{color:var(--ctrl)} .t{color:var(--test)} .a{color:var(--aviso)}
+
+/* lo que aparece con el scroll: empieza escondido */
+[data-en]{opacity:0;transform:translateY(40px) scale(.97);filter:blur(8px);
+  transition:opacity .8s cubic-bezier(.2,.7,.2,1),transform .8s cubic-bezier(.2,.7,.2,1),filter .8s}
+[data-en].on{opacity:1;transform:none;filter:none}
+[data-en].izq{transform:translateX(-60px)} [data-en].der{transform:translateX(60px)}
+[data-en].izq.on,[data-en].der.on{transform:none}
+
+.fila{display:flex;gap:24px;align-items:stretch;flex-wrap:wrap}
+.tarjeta{padding:26px 30px}
+.grande{font-size:clamp(48px,6vw,92px);font-weight:700;letter-spacing:-.04em;line-height:1}
+.peq{font-size:15px;color:var(--sub);margin-top:6px}
+
+/* barras */
+.bar{height:16px;border-radius:99px;background:rgba(255,255,255,.1);overflow:hidden;margin-top:14px}
+.bar i{display:block;height:100%;width:0;border-radius:99px;transition:width 1.2s cubic-bezier(.2,.7,.2,1) .2s}
+.on .bar i{width:var(--w)}
+
+/* histograma */
+.hist{display:flex;align-items:flex-end;gap:8px;height:300px;padding:30px 30px 0}
+.hist div{flex:1;border-radius:10px 10px 4px 4px;background:linear-gradient(180deg,rgba(255,255,255,.55),rgba(255,255,255,.12));
+  height:0;transition:height .7s cubic-bezier(.2,.7,.2,1);border:1px solid rgba(255,255,255,.25)}
+.hist div.on{height:var(--h)}
+.hist div.med{background:linear-gradient(180deg,var(--test),rgba(94,240,195,.2))}
+.ejes{display:flex;gap:8px;padding:8px 30px 24px;font-size:13px;color:var(--sub)}
+.ejes span{flex:1;text-align:center}
+
+svg text{fill:var(--sub);font-size:13px;font-family:inherit}
+.escena .der-col{position:absolute;right:7vw;top:50%;transform:translateY(-50%);width:46vw}
+
+/* chips del proceso */
+.paso{padding:14px 22px;font-size:17px;font-weight:600}
+.flecha{align-self:center;color:var(--sub);font-size:22px}
+
+/* votacion */
+.voto{flex:1;font:inherit;font-size:44px;font-weight:700;color:var(--txt);padding:30px;cursor:pointer;transition:transform .15s}
+.voto:hover{transform:translateY(-4px) scale(1.02)}
+.voto small{display:block;font-size:18px;font-weight:500;color:var(--sub);margin-top:6px}
+
+/* indicador lateral */
+.puntos{position:fixed;right:22px;top:50%;transform:translateY(-50%);z-index:5;display:flex;flex-direction:column;gap:10px}
+.puntos span{width:8px;height:8px;border-radius:50%;background:rgba(255,255,255,.3);transition:all .3s}
+.puntos span.act{background:#fff;height:24px;border-radius:6px}
+.ayuda{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:5;font-size:14px;color:var(--sub);padding:8px 16px;transition:opacity .5s}
+
+/* mini barras por mes */
+.meses{display:flex;gap:14px;align-items:flex-end;height:90px;margin-top:10px}
+.meses div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%}
+.meses i{display:block;width:100%;height:0;border-radius:8px 8px 3px 3px;background:linear-gradient(180deg,var(--test),rgba(94,240,195,.15));transition:height 1s cubic-bezier(.2,.7,.2,1) .3s}
+.on .meses i{height:calc(var(--h) * .6)}
+.meses span{font-size:14px;font-weight:700;margin-top:4px}.meses small{font-size:12px;color:var(--sub)}
+/* plan */
+.linea-plan{width:0!important;transition:width 2.4s cubic-bezier(.4,0,.2,1)!important;opacity:1!important;filter:none!important;transform:none!important}
+.linea-plan.on{width:100%!important}
+.hito{width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 0 18px var(--test);margin:13px 0 0 18px;position:relative}
+.spec{display:flex;flex-direction:column;padding:10px 0;border-bottom:1px solid rgba(255,255,255,.1)}
+.spec:last-child{border:0}.spec b{font-size:18px;font-weight:600}
+.desliz{display:block;margin-top:18px;font-size:16px;color:var(--sub)}
+.desliz b{color:var(--txt)}
+.desliz input{width:100%;margin-top:10px;accent-color:#5EF0C3}
+/* vueltas */
+.vrow{display:grid;grid-template-columns:1fr 190px 1fr;align-items:center;gap:14px;margin:10px 0}
+.vrow .izq-b{display:flex;justify-content:flex-end;align-items:center;gap:10px}
+.vrow .der-b{display:flex;align-items:center;gap:10px}
+.vrow i{display:block;height:22px;border-radius:99px;width:0;transition:width 1s cubic-bezier(.2,.7,.2,1)}
+.vrow.on i{width:var(--w)}
+.vrow .mid{text-align:center;font-size:15px;font-weight:600}
+.vrow .n{font-size:14px;color:var(--sub);min-width:46px}
+.vrow.top .mid{color:var(--malo)}
+</style>
+</head>
+<body>
+<div class="fondo"><div class="mancha" id="m1"></div><div class="mancha" id="m2"></div><div class="mancha" id="m3"></div><div class="mancha" id="m4"></div></div>
+<div class="grano"></div>
+<div class="puntos" id="puntos"></div>
+<div class="ayuda glass pill" id="ayuda">Baja con el scroll o pulsa ↓</div>
+
+<!-- 1 portada -->
+<section class="escena" style="height:200vh">
+ <div class="escenario">
+  <div><span class="glass pill" data-en="0">Proyecto 2 · Data Analytics · Ironhack</span></div>
+  <h1 style="margin-top:28px" data-en="0">Vanguard</h1>
+  <h1 data-nostop data-en=".05" style="color:var(--test)">A/B test</h1>
+  <p class="lead" style="margin-top:28px" data-en=".3">¿Una web nueva hace que más clientes terminen el proceso online? Lo contamos en el orden en que lo fuimos descubriendo.</p>
+  <div class="fila" style="margin-top:36px" data-en=".5"><span class="glass pill">Juan</span><span class="glass pill">Jordi</span><span class="glass pill">Edvaldo</span></div>
+ </div>
+</section>
+
+<!-- 2 el reto -->
+<section class="escena" style="height:260vh" data-fondo="reto">
+ <div class="escenario">
+  <h2 data-en="0">Dos webs, un mismo proceso</h2>
+  <p class="lead" data-en=".05">Del 15 de marzo al 20 de junio de 2017 Vanguard repartió a sus clientes en dos grupos.</p>
+  <div class="fila" style="margin-top:40px">
+   <div class="glass tarjeta izq" data-en=".2" style="flex:1;max-width:420px"><div class="peq">Grupo Control · web de siempre</div><div class="grande c num">23.532</div><div class="peq">clientes · 46,6%</div></div>
+   <div class="glass tarjeta der" data-en=".32" style="flex:1;max-width:420px"><div class="peq">Grupo Test · web nueva con ayudas</div><div class="grande t num">26.968</div><div class="peq">clientes · 53,4%</div></div>
+  </div>
+  <div class="fila" style="margin-top:36px;gap:12px">
+   <span class="glass paso" data-en=".5">start</span><span class="flecha" data-nostop data-en=".55">→</span>
+   <span class="glass paso" data-nostop data-en=".6">step_1</span><span class="flecha" data-nostop data-en=".65">→</span>
+   <span class="glass paso" data-nostop data-en=".7">step_2</span><span class="flecha" data-nostop data-en=".75">→</span>
+   <span class="glass paso" data-nostop data-en=".8">step_3</span><span class="flecha" data-nostop data-en=".85">→</span>
+   <span class="glass paso t" data-en=".9">confirm ✓</span>
+  </div>
+ </div>
+</section>
+
+<!-- 3 limpieza -->
+<section class="escena" style="height:320vh" data-fondo="limpieza">
+ <div class="escenario">
+  <h2 data-en="0">Antes de analizar, limpiar</h2>
+  <p class="lead" data-en=".04">Cada tarjeta es un paso que dimos con los datos.</p>
+  <div class="fila" style="margin-top:36px">
+   <div class="glass tarjeta" data-en=".12" style="flex:1"><div class="peq">Clics (pt_1 + pt_2)</div><div class="grande num">755.405</div><div class="bar"><i style="--w:100%;background:#fff"></i></div></div>
+   <div class="glass tarjeta" data-en=".24" style="flex:1"><div class="peq">Duplicados exactos</div><div class="grande num" style="color:var(--malo)">−10.764</div><div class="bar"><i style="--w:1.4%;background:var(--malo)"></i></div></div>
+   <div class="glass tarjeta" data-en=".36" style="flex:1"><div class="peq">Clics de clientes del test</div><div class="grande t num">317.235</div><div class="bar"><i style="--w:42%;background:var(--test)"></i></div></div>
+  </div>
+  <div class="fila" style="margin-top:24px">
+   <div class="glass tarjeta" data-en=".5" style="flex:1"><div class="peq">Clientes en la lista</div><div class="grande num">70.609</div><div class="bar"><i style="--w:100%;background:#fff"></i></div></div>
+   <div class="glass tarjeta" data-en=".62" style="flex:1"><div class="peq">Sin grupo asignado (28%)</div><div class="grande num" style="color:var(--malo)">−20.109</div><div class="bar"><i style="--w:28%;background:var(--malo)"></i></div></div>
+   <div class="glass tarjeta" data-en=".74" style="flex:1"><div class="peq">Clientes que analizamos</div><div class="grande t num">50.500</div><div class="bar"><i style="--w:71.5%;background:var(--test)"></i></div></div>
+  </div>
+ </div>
+</section>
+
+<!-- 4 quienes son -->
+<section class="escena" style="height:300vh" data-fondo="quienes">
+ <div class="escenario">
+  <div style="width:42%">
+   <h2 data-en="0">Clientes maduros y fieles</h2>
+   <p class="lead" data-en=".05">No es el público típico de una app. Eso va a importar.</p>
+   <div class="glass tarjeta" data-en=".55" style="margin-top:30px"><span class="grande num">47</span> <span class="peq">años de media · 1 de cada 4 tiene 60 o más</span></div>
+   <div class="glass tarjeta" data-en=".68" style="margin-top:16px"><span class="grande num">11</span> <span class="peq">años con Vanguard (mediana)</span></div>
+   <div class="glass tarjeta" data-en=".8" style="margin-top:16px"><span class="grande num">79%</span> <span class="peq">tiene 2 cuentas</span></div>
+  </div>
+  <div class="der-col glass" data-en=".1">
+   <div class="hist" id="hist"></div>
+   <div class="ejes" id="ejes"></div>
+  </div>
+ </div>
+</section>
+
+<!-- 5 finalizacion -->
+<section class="escena" style="height:280vh" data-fondo="fin">
+ <div class="escenario">
+  <h2 data-en="0">¿Quién termina más?</h2>
+  <p class="lead" data-en=".05">KPI 1: porcentaje de clientes que llegan a confirm.</p>
+  <div class="fila" style="margin-top:40px">
+   <div class="glass tarjeta izq" data-en=".18" style="flex:1"><div class="peq">Control</div><div class="grande c num" data-cuenta="65.6">0</div><div class="bar" style="height:26px"><i style="--w:65.6%;background:var(--ctrl)"></i></div><div class="peq">15.434 de 23.532</div></div>
+   <div class="glass tarjeta der" data-en=".34" style="flex:1"><div class="peq">Test</div><div class="grande t num" data-cuenta="69.3">0</div><div class="bar" style="height:26px"><i style="--w:69.3%;background:var(--test)"></i></div><div class="peq">18.687 de 26.968</div></div>
+  </div>
+  <div style="margin-top:30px" data-en=".55"><span class="glass pill" style="font-size:24px;padding:16px 30px">La web nueva gana por <b class="t">+3,7 puntos</b></span></div>
+ </div>
+</section>
+
+<!-- 5b donde gana: dumbbell por segmentos -->
+<section class="escena" style="height:300vh" data-fondo="segmentos">
+ <div class="escenario">
+  <div style="width:34%">
+   <h2 data-en="0">¿Gana en todos los perfiles?</h2>
+   <p class="lead" data-en=".05">Cada línea va del <b class="c">Control</b> al <b class="t">Test</b>. Cuanto más larga, más ayuda la web nueva.</p>
+   <div class="glass tarjeta" data-en=".7" style="margin-top:26px"><div class="peq">Gana en <b style="color:var(--txt)">todos</b> los segmentos, pero los mayores de 60 siguen muy por debajo: <b class="a">65%</b> frente al 69-74% del resto.</div></div>
+  </div>
+  <div class="der-col glass" data-nostop data-en=".06" style="padding:20px 24px"><svg id="pesas" viewBox="0 0 700 470" width="100%"></svg></div>
+ </div>
+</section>
+
+<!-- 6 embudo (las lineas se dibujan con el scroll) -->
+<section class="escena" style="height:300vh" data-fondo="embudo">
+ <div class="escenario">
+  <div style="width:36%">
+   <h2 data-en="0">El primer paso lo cambia todo</h2>
+   <p class="lead" data-en=".05">De start a step_1 pasa el <b class="t">90%</b> del Test y el <b class="c">86%</b> del Control. Después bajan casi en paralelo.</p>
+  </div>
+  <div class="der-col glass" data-en=".08" style="padding:24px"><svg id="embudo" viewBox="0 0 700 380" width="100%"></svg></div>
+ </div>
+</section>
+
+<!-- 7 tiempo y errores -->
+<section class="escena" style="height:300vh" data-fondo="errores">
+ <div class="escenario">
+  <h2 data-en="0">Más rápida… pero más vueltas atrás</h2>
+  <div class="fila" style="margin-top:30px">
+   <div class="glass tarjeta" data-nostop data-en=".1" style="flex:1.3">
+    <div class="peq">Segundos en cada paso (mediana) · <span class="c">Control</span> / <span class="t">Test</span></div>
+    <div id="tiempos"></div>
+    <div class="peq" style="margin-top:16px">Proceso completo: <b class="t">4,2 min</b> frente a <b class="c">4,6 min</b></div>
+   </div>
+   <div style="flex:1;display:flex;flex-direction:column;gap:20px">
+    <div class="glass tarjeta der" data-en=".5"><div class="peq">Pasos hacia atrás · Control</div><div class="grande c num">6,9%</div></div>
+    <div class="glass tarjeta der" data-en=".62"><div class="peq">Pasos hacia atrás · Test</div><div class="grande num" style="color:var(--malo)">9,2%</div></div>
+    <div class="glass tarjeta" data-en=".76"><div class="peq">Casi todas son vueltas a start: <b style="color:var(--txt)">10.621</b> en Test frente a <b style="color:var(--txt)">4.932</b> en Control.</div></div>
+   </div>
+  </div>
+ </div>
+</section>
+
+<!-- 7b de donde vuelven -->
+<section class="escena" style="height:280vh" data-fondo="vueltas">
+ <div class="escenario">
+  <h2 data-en="0">El problema tiene nombre: step_1</h2>
+  <p class="lead" data-en=".05">Todos los pasos hacia atrás, de dónde salen y adónde van. <b class="c">Control</b> a la izquierda, <b class="t">Test</b> a la derecha.</p>
+  <div class="glass" data-nostop data-en=".1" style="margin-top:30px;padding:26px 34px" id="vueltas"></div>
+  <div data-en=".75" style="margin-top:22px"><span class="glass pill" style="font-size:20px;padding:14px 26px">Desde step_1 se vuelve a start <b style="color:var(--malo)">2,6 veces más</b> con la web nueva</span></div>
+ </div>
+</section>
+
+<!-- 8 z-test -->
+<section class="escena" style="height:300vh" data-fondo="ztest">
+ <div class="escenario">
+  <div style="width:36%">
+   <h2 data-en="0">¿Puede ser casualidad?</h2>
+   <p class="lead" data-en=".05">H0: el Test completa igual o menos. H1: completa más. Z-test de dos proporciones, α = 0,05.</p>
+   <div class="glass tarjeta" data-en=".7" style="margin-top:26px"><div class="peq">p-valor</div><div class="grande t num">3,5·10⁻¹⁹</div><div class="peq">Rechazamos H0: no es casualidad.</div></div>
+  </div>
+  <div class="der-col glass" data-nostop data-en=".08" style="padding:24px"><svg id="campana" viewBox="0 0 700 360" width="100%"></svg></div>
+ </div>
+</section>
+
+<!-- 9 umbral -->
+<section class="escena" style="height:300vh" data-fondo="umbral">
+ <div class="escenario">
+  <h2 data-en="0">Real, pero no suficiente</h2>
+  <p class="lead" data-en=".05">Vanguard solo da por bueno el rediseño si la finalización sube <b>al menos 5 puntos</b>.</p>
+  <div class="glass" data-en=".12" style="margin-top:40px;padding:60px 50px 40px">
+   <div style="position:relative;height:150px" id="regla">
+    <div style="position:absolute;left:0;right:0;top:60px;height:2px;background:rgba(255,255,255,.4)"></div>
+    <div data-nostop data-en=".28" style="position:absolute;left:48.3%;width:26.7%;top:42px;height:38px;border-radius:99px;background:rgba(94,240,195,.28);border:1px solid rgba(94,240,195,.6)"></div>
+    <div data-en=".38" style="position:absolute;left:calc(61.7% - 22px);top:39px;width:44px;height:44px;border-radius:50%;background:var(--test);box-shadow:0 0 30px var(--test)"></div>
+    <div data-en=".38" class="peq" style="position:absolute;left:calc(61.7% - 110px);width:220px;text-align:center;top:92px;color:var(--txt)">+3,7 puntos (IC 2,9–4,5)</div>
+    <div data-en=".55" style="position:absolute;left:83.3%;top:-20px;width:4px;height:150px;border-radius:4px;background:var(--aviso);box-shadow:0 0 24px var(--aviso)"></div>
+    <div data-en=".55" style="position:absolute;left:calc(83.3% - 60px);top:-48px;width:120px;text-align:center;color:var(--aviso);font-weight:700">umbral +5</div>
+    <div id="marcas"></div>
+   </div>
+  </div>
+  <p class="lead" data-en=".72" style="margin-top:28px;max-width:900px">Z-test contra el +5: <b>p = 0,999</b>. Ni el mejor caso del intervalo llega. Leído como mejora relativa (5,65%) el intervalo baja al 4,4%, así que tampoco se puede asegurar.</p>
+ </div>
+</section>
+
+<!-- 10 evaluacion -->
+<section class="escena" style="height:320vh" data-fondo="eval">
+ <div class="escenario">
+  <h2 data-en="0">¿Estuvo bien montado el experimento?</h2>
+  <div class="fila" style="margin-top:26px">
+   <div class="glass" data-en=".06" style="flex:1.4;padding:20px"><div class="peq" style="padding:0 10px">Visitas por semana · <span class="c">Control</span> / <span class="t">Test</span></div><svg id="semanas" viewBox="0 0 700 300" width="100%"></svg></div>
+   <div style="flex:1;display:flex;flex-direction:column;gap:14px">
+    <div class="glass tarjeta" data-en=".42"><b>✓ Aleatorización</b><div class="peq">Edad, antigüedad, saldo y género casi iguales en los dos grupos.</div></div>
+    <div class="glass tarjeta" data-en=".54"><b class="a">! Reparto 53/47</b><div class="peq">No es 50/50 (chi², p ≈ 0).</div></div>
+    <div class="glass tarjeta" data-en=".66"><b class="a">! Tráfico concentrado</b><div class="peq">Casi todo llega en marzo y abril.</div></div>
+    <div class="glass tarjeta" data-en=".78"><b style="color:var(--malo)">↓ Efecto novedad</b><div class="peq">Ventaja del Test según el mes de entrada (puntos)</div>
+     <div class="meses"><div><i style="--h:100%"></i><span>+5,2</span><small>mar</small></div><div><i style="--h:52%"></i><span>+2,7</span><small>abr</small></div><div><i style="--h:52%"></i><span>+2,7</span><small>may</small></div><div><i style="--h:10%"></i><span>+0,5</span><small>jun</small></div></div></div>
+   </div>
+  </div>
+ </div>
+</section>
+
+<!-- 11 votacion -->
+<section class="escena" style="height:220vh" data-fondo="voto">
+ <div class="escenario" style="align-items:center;text-align:center">
+  <h1 data-en="0" style="font-size:clamp(56px,8vw,120px)">¿La lanzaríais?</h1>
+  <p class="lead" data-en=".08" style="margin:20px auto 0">Votad antes de ver nuestro veredicto.</p>
+  <div class="fila" style="margin-top:40px;width:min(900px,90%)" data-en=".2">
+   <button class="glass voto" onclick="votar('si')">Sí<small id="vsi">0 votos</small></button>
+   <button class="glass voto" onclick="votar('no')">No<small id="vno">0 votos</small></button>
+  </div>
+ </div>
+</section>
+
+<!-- 12 veredicto -->
+<section class="escena" style="height:260vh" data-fondo="final">
+ <div class="escenario">
+  <span class="glass pill a" data-en="0" style="align-self:flex-start">Nuestro veredicto</span>
+  <h1 data-en=".05" style="margin-top:20px;font-size:clamp(56px,8vw,120px)">No lanzarla tal cual</h1>
+  <p class="lead" data-en=".15" style="margin-top:20px;max-width:900px">La web nueva sube la finalización de verdad, <b>pero no llega al +5</b> y hace que más gente vuelva atrás. Hoy no la lanzaríamos; os contamos qué haríamos en su lugar.</p>
+  <div class="fila" style="margin-top:40px">
+   <div class="glass tarjeta" data-en=".35" style="flex:1"><div class="grande a" style="font-size:40px">1</div><div style="font-size:19px;margin-top:8px">Arreglar el primer paso, donde se concentran las vueltas a start.</div></div>
+   <div class="glass tarjeta" data-en=".5" style="flex:1"><div class="grande a" style="font-size:40px">2</div><div style="font-size:19px;margin-top:8px">Volver a probar con un test A/B/C bien repartido y más semanas.</div></div>
+   <div class="glass tarjeta" data-en=".65" style="flex:1"><div class="grande a" style="font-size:40px">3</div><div style="font-size:19px;margin-top:8px">Cuidar a los mayores de 60, los que menos completan.</div></div>
+  </div>
+ </div>
+</section>
+
+<!-- 13 propuesta: regla de decision -->
+<section class="escena" style="height:280vh" data-fondo="regla">
+ <div class="escenario">
+  <span class="glass pill a" data-en="0" style="align-self:flex-start">Y ahora, ¿qué?</span>
+  <h2 data-nostop data-en=".03" style="margin-top:18px">Una regla antes de volver a probar</h2>
+  <p class="lead" data-en=".07">Dejamos escrito <b>antes</b> del siguiente test qué haremos con cada resultado, para que nadie lo decida a ojo.</p>
+  <div style="display:flex;justify-content:center;margin-top:34px" data-en=".15"><div class="glass tarjeta" style="text-align:center;min-width:420px"><div class="peq">Resultado del test v2</div><b style="font-size:22px">Mejora en finalización + tasa de errores</b></div></div>
+  <svg viewBox="0 0 1000 60" width="100%" height="60" data-nostop data-en=".25" style="display:block"><path d="M500 0 V30 H170 V60 M500 30 H830 V60 M500 30 V60" fill="none" stroke="rgba(255,255,255,.4)" stroke-width="2"/></svg>
+  <div class="fila">
+   <div class="glass tarjeta" data-en=".35" style="flex:1;border-color:rgba(94,240,195,.6)"><b class="t" style="font-size:22px">Lanzar por fases</b><div class="peq">Mejora ≥ +5 puntos y errores iguales o menores que el Control.</div></div>
+   <div class="glass tarjeta" data-en=".5" style="flex:1;border-color:rgba(255,200,107,.6)"><b class="a" style="font-size:22px">Iterar el diseño</b><div class="peq">Mejora significativa pero por debajo de +5, o más errores. Nuestro caso hoy.</div></div>
+   <div class="glass tarjeta" data-en=".65" style="flex:1;border-color:rgba(255,138,138,.6)"><b style="color:var(--malo);font-size:22px">Descartar</b><div class="peq">Sin mejora significativa: nos quedamos con la web de siempre.</div></div>
+  </div>
+ </div>
+</section>
+
+<!-- 13b dos opciones para step_1 -->
+<section class="escena" style="height:300vh" data-fondo="opciones">
+ <div class="escenario">
+  <h2 data-en="0">Dos ideas para no perder a nadie</h2>
+  <p class="lead" data-en=".05">El cliente que se lía en step_1 vuelve a start. Proponemos dos salidas y probarlas a la vez.</p>
+  <div class="fila" style="margin-top:30px">
+   <div class="glass tarjeta izq" data-en=".15" style="flex:1">
+    <span class="glass pill t">Opción B · rediseñar la vuelta</span>
+    <div style="font-size:19px;margin-top:14px">Si alguien pulsa atrás en step_1, no lo mandamos a start: se queda en el mismo paso, con lo que ya había rellenado y una ayuda más clara.</div>
+    <div class="peq" style="margin-top:12px"><b class="t">A favor:</b> ataca justo donde está el problema (6.410 vueltas).<br><b class="a">En contra:</b> hay que rediseñar y desarrollar.</div>
+   </div>
+   <div class="glass tarjeta der" data-en=".3" style="flex:1">
+    <span class="glass pill a">Opción C · botón "volver a la web clásica"</span>
+    <div style="font-size:19px;margin-top:14px">Quien no se aclara con la web nueva puede volver a la de siempre con un clic, sin abandonar el proceso.</div>
+    <div class="peq" style="margin-top:12px"><b class="t">A favor:</b> barato y protege a los mayores de 60.<br><b class="a">En contra:</b> si mucha gente lo usa, la web nueva no está convenciendo.</div>
+   </div>
+  </div>
+  <div class="glass tarjeta" data-en=".5" style="margin-top:22px">
+   <div class="peq">Cómo lo mediríamos: test A/B/C, un tercio de clientes en cada grupo</div>
+   <div class="fila" style="margin-top:12px;gap:14px">
+    <span class="glass pill c" data-nostop data-en=".58">A · web de siempre</span>
+    <span class="glass pill t" data-nostop data-en=".64">B · web nueva + vuelta rediseñada</span>
+    <span class="glass pill a" data-en=".7">C · web nueva + botón a la clásica</span>
+   </div>
+   <div class="peq" data-en=".8" style="margin-top:14px">En C añadimos una métrica: <b style="color:var(--txt)">% de clientes que vuelven a la clásica</b>. Si pasa del 15%, es una señal de que el diseño nuevo no funciona, aunque la finalización suba. Con tres grupos hace falta más muestra: la calculadora lo tiene en cuenta.</div>
+  </div>
+ </div>
+</section>
+
+<!-- 14 propuesta: plan por fases -->
+<section class="escena" style="height:300vh" data-fondo="plan">
+ <div class="escenario">
+  <h2 data-en="0">Nuestro plan en 4 fases</h2>
+  <p class="lead" data-en=".04">Unas 12 semanas desde hoy hasta tener la web nueva en el 100% de clientes, si los datos acompañan.</p>
+  <div style="position:relative;margin-top:50px">
+   <div style="position:absolute;left:0;right:0;top:22px;height:3px;background:rgba(255,255,255,.15);border-radius:3px"></div>
+   <div class="linea-plan" data-nostop data-en=".1" style="position:absolute;left:0;top:22px;height:3px;background:linear-gradient(90deg,var(--test),var(--aviso));border-radius:3px"></div>
+   <div class="fila" style="gap:20px;flex-wrap:nowrap">
+    <div data-en=".15" style="flex:1"><div class="hito"></div><div class="glass tarjeta" style="margin-top:22px"><div class="peq">Semanas 1-2</div><b style="font-size:21px">Entender step_1</b><div class="peq">Grabaciones de sesión y 5-6 pruebas de usabilidad con clientes de 60+. ¿Qué mensaje les hace volver?</div></div></div>
+    <div data-en=".32" style="flex:1"><div class="hito"></div><div class="glass tarjeta" style="margin-top:22px"><div class="peq">Semanas 3-4</div><b style="font-size:21px">Diseñar la v2</b><div class="peq">Diseñar la vuelta de step_1 (B) y el botón a la clásica (C). Dejar firmado el plan: métrica, regla y muestra.</div></div></div>
+    <div data-en=".49" style="flex:1"><div class="hito"></div><div class="glass tarjeta" style="margin-top:22px"><div class="peq">Semanas 5-10</div><b style="font-size:21px">Test A/B/C</b><div class="peq">6 semanas, un tercio por grupo, para ver si la mejora aguanta después del efecto novedad.</div></div></div>
+    <div data-en=".66" style="flex:1"><div class="hito"></div><div class="glass tarjeta" style="margin-top:22px"><div class="peq">Semana 11 en adelante</div><b style="font-size:21px">Lanzar poco a poco</b><div class="peq">10% → 50% → 100% de clientes, parando si los errores suben.</div></div></div>
+   </div>
+  </div>
+ </div>
+</section>
+
+<!-- 15 propuesta: el test v2 con calculadora -->
+<section class="escena" style="height:260vh" data-fondo="calc">
+ <div class="escenario">
+  <h2 data-en="0">Cómo montaríamos el test A/B/C</h2>
+  <div class="fila" style="margin-top:26px">
+   <div class="glass tarjeta" data-en=".08" style="flex:1">
+    <div class="spec"><span class="peq">Hipótesis</span><b>B o C suben la finalización al menos 5 puntos frente a A</b></div>
+    <div class="spec"><span class="peq">Métrica principal</span><b>% de clientes que llegan a confirm</b></div>
+    <div class="spec"><span class="peq">Guardarraíles</span><b>Errores y tiempo no pueden empeorar; en C, menos del 15% vuelve a la clásica</b></div>
+    <div class="spec"><span class="peq">Reparto</span><b>A/B/C en tercios exactos, comprobado cada semana</b></div>
+    <div class="spec"><span class="peq">Análisis extra</span><b>Resultados por edad desde el principio</b></div>
+   </div>
+   <div class="glass tarjeta" data-en=".3" style="flex:1">
+    <div class="peq">Calculadora de muestra · probadla</div>
+    <label class="desliz">Diferencia que queremos poder detectar: <b id="lmde">3 puntos</b><input type="range" id="mde" min="1" max="5" step="0.5" value="3"></label>
+    <label class="desliz">Clientes nuevos por semana: <b id="ltraf">1.500</b><input type="range" id="traf" min="500" max="4000" step="100" value="1500"></label>
+    <div class="fila" style="margin-top:18px;gap:18px">
+     <div style="flex:1"><div class="peq">Clientes por grupo (×3)</div><div class="grande t num" id="nout" style="font-size:56px">–</div></div>
+     <div style="flex:1"><div class="peq">Semanas de test</div><div class="grande a num" id="wout" style="font-size:56px">–</div></div>
+    </div>
+    <div class="peq" id="impacto" style="margin-top:12px"></div>
+   </div>
+  </div>
+ </div>
+</section>
+
+<!-- 16 gracias -->
+<section class="escena" style="height:160vh" data-fondo="gracias">
+ <div class="escenario" style="align-items:center;text-align:center">
+  <h1 data-en="0" style="font-size:clamp(56px,8vw,120px)">Gracias</h1>
+  <p class="lead" data-en=".1" style="margin:20px auto 0">¿Preguntas? · github.com/jbautistafm/vanguard-ab-test</p>
+  <div class="fila" style="margin-top:30px;justify-content:center" data-en=".2"><span class="glass pill">Juan</span><span class="glass pill">Jordi</span><span class="glass pill">Edvaldo</span></div>
+ </div>
+</section>
+
+<script>
+// ===== datos de los notebooks =====
+const edades=[472,2871,5188,5345,4328,4191,4476,5406,5652,5151,3976,1999,857,387,153]; // de 15 a 89, de 5 en 5
+const embudo={pasos:["start","step_1","step_2","step_3","confirm"],c:[99.4,85.6,79.3,74.0,65.6],t:[98.9,90.0,82.5,77.4,69.3]};
+const tiempos=[["start",20,14],["step_1",20,27],["step_2",64,61],["step_3",72,57]];
+const semC=[246,344,5918,7475,5019,3219,1108,1122,1412,1447,1076,1244,1129,1030,408];
+const semT=[297,426,7452,8545,6522,4096,1436,1544,1377,1195,891,1143,1045,848,327];
+
+// ===== histograma: cada barra aparece en un momento distinto del scroll =====
+const hist=document.getElementById('hist'), mx=Math.max(...edades);
+edades.forEach((v,i)=>{
+  const d=document.createElement('div');
+  d.style.setProperty('--h',(v/mx*100)+'%');
+  d.dataset.barra=(0.15+i*0.025).toFixed(3); // umbral de aparicion
+  if(i==6) d.className='med';
+  d.title=`${15+i*5}-${19+i*5} años: ${v.toLocaleString('es')}`;
+  hist.appendChild(d);
+});
+document.getElementById('ejes').innerHTML=edades.map((v,i)=>`<span>${i%2==0?15+i*5:''}</span>`).join('');
+
+// ===== tiempos por paso =====
+document.getElementById('tiempos').innerHTML=tiempos.map(([p,c,t],i)=>`
+  <div ${i<3?"data-nostop":""} data-en="${(0.18+i*0.07).toFixed(2)}" style="margin-top:16px"><div class="peq">${p} · <span class="c">${c} s</span> / <span class="t">${t} s</span></div>
+  <div class="bar" style="height:10px;margin-top:6px"><i style="--w:${c/80*100}%;background:var(--ctrl)"></i></div>
+  <div class="bar" style="height:10px;margin-top:4px"><i style="--w:${t/80*100}%;background:var(--test)"></i></div></div>`).join('');
+
+// ===== marcas de la regla del umbral (0 a 6 puntos) =====
+document.getElementById('marcas').innerHTML=[0,1,2,3,4,5,6].map(v=>`<div class="peq" style="position:absolute;top:120px;left:calc(${v/6*100}% - 6px)">${v}</div>`).join('');
+
+// ===== graficos de lineas que se dibujan segun el scroll =====
+function lineas(svg,etq,series,colores,min,max,W,H,ini,fin){
+  const pad=40,x=i=>pad+i*(W-2*pad)/(etq.length-1),y=v=>H-pad-(v-min)/(max-min)*(H-2*pad);
+  let s='';
+  for(let k=0;k<=4;k++){const v=min+k*(max-min)/4;s+=`<line x1="${pad}" x2="${W-pad}" y1="${y(v)}" y2="${y(v)}" stroke="rgba(255,255,255,.1)"/><text x="4" y="${y(v)+4}">${Math.round(v).toLocaleString('es')}</text>`;}
+  etq.forEach((e,i)=>s+=`<text x="${x(i)}" y="${H-10}" text-anchor="middle">${e}</text>`);
+  series.forEach((ser,j)=>{
+    s+=`<path data-dibuja="${ini},${fin}" d="${ser.map((v,i)=>(i?'L':'M')+x(i)+' '+y(v)).join(' ')}" fill="none" stroke="${colores[j]}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" style="filter:drop-shadow(0 0 8px ${colores[j]})"/>`;
+  });
+  document.getElementById(svg).innerHTML=s;
+}
+lineas('embudo',embudo.pasos,[embudo.c,embudo.t],['#A9B8D6','#5EF0C3'],60,100,700,380,.15,.8);
+lineas('semanas',['mar','','','','abr','','','','may','','','','jun','',''],[semC,semT],['#A9B8D6','#5EF0C3'],0,9000,700,300,0,.06);
+
+// ===== campana normal =====
+(function(){
+  const zx=z=>40+(z+4)/14*620, zy=z=>300-Math.exp(-z*z/2)*230;
+  let d='';for(let i=0;i<=200;i++){const z=-4+i*14/200;d+=(i?'L':'M')+zx(z)+' '+zy(z);}
+  let zona=`M${zx(1.645)} 300`;for(let i=0;i<=40;i++){const z=1.645+i*(4-1.645)/40;zona+=`L${zx(z)} ${zy(z)}`;}zona+=`L${zx(4)} 300Z`;
+  document.getElementById('campana').innerHTML=`
+   <path data-dibuja=".12,.4" d="${d}" fill="none" stroke="#fff" stroke-width="3"/>
+   <path data-en=".42" d="${zona}" fill="var(--aviso)" opacity=".5"/>
+   <text data-en=".42" x="${zx(1.645)}" y="325" text-anchor="middle">1,645 (5%)</text>
+   <text x="${zx(0)}" y="325" text-anchor="middle">0</text>
+   <g data-en=".55"><line x1="${zx(8.87)}" x2="${zx(8.87)}" y1="70" y2="300" stroke="var(--test)" stroke-width="4" style="filter:drop-shadow(0 0 10px #5EF0C3)"/>
+   <circle cx="${zx(8.87)}" cy="300" r="10" fill="var(--test)"/>
+   <text x="${zx(8.87)}" y="55" text-anchor="middle" style="fill:#5EF0C3;font-size:16px;font-weight:700">nuestra z = 8,87</text></g>`;
+})();
+
+
+// ===== pesas (dumbbell) por segmento =====
+(function(){
+  const seg=[["Edad 18-29",67.6,74.4],["30-39",67.3,70.1],["40-49",68.1,70.0],["50-59",66.6,68.6],["60+",60.4,65.2],
+             ["Antigüedad 0-4",66.5,68.4],["5-9",66.4,70.5],["10-19",64.8,68.0],["20+",65.3,70.0],["Mujeres",63.4,66.9],["Hombres",66.5,70.7]];
+  const x=v=>170+(v-58)/(78-58)*500; let s='';
+  [60,65,70,75].forEach(v=>s+=`<line x1="${x(v)}" x2="${x(v)}" y1="10" y2="450" stroke="rgba(255,255,255,.08)"/><text x="${x(v)}" y="466" text-anchor="middle">${v}%</text>`);
+  seg.forEach(([n,c,t],i)=>{const y=24+i*39+(i>=5?8:0)+(i>=9?8:0);
+    s+=`<g ${i<seg.length-1?"data-nostop":""} data-en="${(0.12+i*0.045).toFixed(3)}"><text x="0" y="${y+5}" style="fill:${n=='60+'?'#FFC86B':''}">${n}</text>
+    <line x1="${x(c)}" x2="${x(t)}" y1="${y}" y2="${y}" stroke="rgba(255,255,255,.45)" stroke-width="3"/>
+    <circle cx="${x(c)}" cy="${y}" r="8" fill="#A9B8D6"/><circle cx="${x(t)}" cy="${y}" r="9" fill="#5EF0C3" style="filter:drop-shadow(0 0 6px #5EF0C3)"/>
+    <text x="${x(t)+16}" y="${y+5}" style="fill:#5EF0C3">+${(t-c).toFixed(1).replace('.',',')}</text></g>`;});
+  document.getElementById('pesas').innerHTML=s;
+})();
+
+// ===== de donde vuelven =====
+(function(){
+  const v=[["step_1 → start",2493,6410],["step_2 → start",777,1641],["step_2 → step_1",1390,3142],["step_3 → start",1068,2236],["step_3 → step_1",815,226],["step_3 → step_2",2364,2282]];
+  const mx=6410;
+  document.getElementById('vueltas').innerHTML=v.map(([n,c,t],i)=>`<div class="vrow ${i==0?'top':''}" ${i<5?"data-nostop":""} data-en="${(0.18+i*0.08).toFixed(2)}">
+    <div class="izq-b"><span class="n num">${c.toLocaleString('es')}</span><i style="--w:${c/mx*100}%;background:var(--ctrl)"></i></div>
+    <div class="mid">${n}</div>
+    <div class="der-b"><i style="--w:${t/mx*100}%;background:${i==0?'var(--malo)':'var(--test)'}"></i><span class="n num">${t.toLocaleString('es')}</span></div></div>`).join('');
+})();
+
+// ===== calculadora de tamaño de muestra (z-test de proporciones, una cola, alfa 5%, potencia 80%) =====
+(function(){
+  const base=0.693; // la finalizacion que ya tiene el Test
+  const mde=document.getElementById('mde'), traf=document.getElementById('traf');
+  function calc(){
+    const d=+mde.value/100, h=2*Math.asin(Math.sqrt(base+d))-2*Math.asin(Math.sqrt(base));
+    const n=Math.ceil(2*Math.pow((1.645+0.8416)/h,2)), // el 2 es porque son dos grupos independientes
+        sem=Math.max(4,Math.ceil(3*n/+traf.value)); // 3 grupos (A/B/C), minimo 4 semanas
+    document.getElementById('lmde').textContent=(+mde.value).toString().replace('.',',')+' puntos';
+    document.getElementById('ltraf').textContent=(+traf.value).toLocaleString('es');
+    document.getElementById('nout').textContent=n.toLocaleString('es');
+    document.getElementById('wout').textContent=sem;
+    document.getElementById('impacto').innerHTML=`Si la v2 consigue esos ${(+mde.value).toString().replace('.',',')} puntos, de cada 50.000 clientes terminarían <b style="color:var(--txt)">${Math.round(50000*d).toLocaleString('es')} más</b>. Mínimo 4 semanas aunque salga antes, para no caer otra vez en el efecto novedad.`;
+  }
+  mde.oninput=calc; traf.oninput=calc; calc();
+  // al soltar el slider le quito el foco para que la flecha abajo vuelva a mover la pagina
+  mde.onchange=()=>mde.blur(); traf.onchange=()=>traf.blur();
+})();
+
+// ===== motor del scroll =====
+const escenas=[...document.querySelectorAll('.escena')];
+const puntos=document.getElementById('puntos');
+puntos.innerHTML=escenas.map(()=>'<span></span>').join('');
+// el fondo se mueve un poco en cada escena
+const posFondo=[[6,6,-6,-6],[-12,4,8,0],[10,-10,0,6],[-6,12,-4,-8],[0,0,0,0],[10,-8,5,0],[-5,10,-10,8],[15,5,0,-10],[-10,-5,15,5],[5,15,-5,-5],[-15,0,10,10],[8,-12,-8,0],[0,10,12,-8],[-8,-8,0,15],[12,4,-12,-4],[0,0,8,8]];
+
+function progreso(sec){ // 0 cuando empieza la escena, 1 cuando acaba
+  const r=sec.getBoundingClientRect(), total=sec.offsetHeight-innerHeight;
+  return Math.min(Math.max(-r.top/total,0),1);
+}
+function actualizar(){
+  let activa=0;
+  escenas.forEach((sec,n)=>{
+    const p=progreso(sec), r=sec.getBoundingClientRect();
+    if(r.top<=innerHeight*.5 && r.bottom>innerHeight*.5) activa=n;
+    sec.querySelectorAll('[data-en]').forEach(el=>{
+      const on=p>=+el.dataset.en && r.top<innerHeight*.6;
+      if(on && !el.classList.contains('on') && el.querySelector('[data-cuenta]')) contar(el.querySelector('[data-cuenta]'));
+      el.classList.toggle('on',on);
+    });
+    sec.querySelectorAll('[data-barra]').forEach(el=>el.classList.toggle('on',p>=+el.dataset.barra));
+    sec.querySelectorAll('[data-dibuja]').forEach(el=>{
+      const [a,b]=el.dataset.dibuja.split(',').map(Number), L=el.getTotalLength();
+      const k=Math.min(Math.max((p-a)/(b-a),0),1);
+      el.style.strokeDasharray=L; el.style.strokeDashoffset=L*(1-k);
+    });
+  });
+  [...puntos.children].forEach((s,i)=>s.classList.toggle('act',i==activa));
+  const f=posFondo[activa]||[0,0,0,0];
+  ['m1','m2','m3','m4'].forEach((id,i)=>document.getElementById(id).style.transform=`translate(${f[i]}vw,${f[(i+1)%4]}vh)`);
+  document.getElementById('ayuda').style.opacity=scrollY>50?0:1;
+}
+function contar(el){
+  const fin=+el.dataset.cuenta,t0=performance.now();
+  (function paso(t){const p=Math.min((t-t0)/1300,1);el.textContent=(fin*(1-Math.pow(1-p,3))).toFixed(1).replace('.',',')+'%';if(p<1)requestAnimationFrame(paso);})(t0);
+}
+addEventListener('scroll',()=>requestAnimationFrame(actualizar),{passive:true});
+addEventListener('resize',actualizar);
+actualizar();
+
+// ===== para presentar: flecha abajo / espacio = siguiente elemento =====
+function paradas(){
+  const ps=[];
+  escenas.forEach(sec=>{
+    const total=sec.offsetHeight-innerHeight;
+    const us=new Set([...sec.querySelectorAll('[data-en]:not([data-nostop])')].map(e=>+e.dataset.en)); // los data-nostop salen solos al pasar
+    [...us].sort((a,b)=>a-b).forEach(u=>ps.push(Math.round(sec.offsetTop+u*total)+2));
+    ps.push(sec.offsetTop+total); // final de la escena
+  });
+  return [...new Set(ps)].sort((a,b)=>a-b);
+}
+addEventListener('keydown',e=>{
+  if(e.target.tagName==='INPUT') return; // en los sliders las flechas mueven el slider
+  const ps=paradas();
+  if(['ArrowDown','ArrowRight',' ','PageDown'].includes(e.key)){e.preventDefault();const n=ps.find(v=>v>scrollY+5);if(n!=null)scrollTo({top:n,behavior:'smooth'});}
+  if(['ArrowUp','ArrowLeft','PageUp'].includes(e.key)){e.preventDefault();const n=[...ps].reverse().find(v=>v<scrollY-5);scrollTo({top:n??0,behavior:'smooth'});}
+});
+
+// ===== votacion (se guarda en el navegador) =====
+let votos=JSON.parse(localStorage.getItem('votos_vanguard')||'{"si":0,"no":0}');
+function pintarVotos(){document.getElementById('vsi').textContent=votos.si+(votos.si==1?' voto':' votos');document.getElementById('vno').textContent=votos.no+(votos.no==1?' voto':' votos');}
+function votar(op){document.activeElement.blur(); // si no, el espacio vuelve a votar
+  votos[op]++;localStorage.setItem('votos_vanguard',JSON.stringify(votos));pintarVotos();}
+// doble clic en el titulo de la votacion para poner los votos a cero
+document.querySelector('[data-fondo="voto"] h1').addEventListener('dblclick',()=>{votos={si:0,no:0};localStorage.removeItem('votos_vanguard');pintarVotos();});
+pintarVotos();
+</script>
+</body>
+</html>
